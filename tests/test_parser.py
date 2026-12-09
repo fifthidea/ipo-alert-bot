@@ -59,6 +59,48 @@ class ParserTests(unittest.TestCase):
         )
         self.assertIsNone(item)
 
+    def test_reject_conference_date_not_offer_date(self):
+        text = """اطلاعات حاصل از برگزاری کنفرانس اطلاع رسانی شرکت توسعه صنعتی تراکتورسازی ایران
+این کنفرانس در تاریخ ۱۴۰۵/۰۹/۱۴ برگزار شد.
+این اطلاعیه پیش از عرضه اولیه سهام شرکت منتشر شده است."""
+        item = parse_ipo_announcement(
+            text,
+            market="فرابورس",
+            source_name="Codal test",
+            source_url="https://example.com/conference",
+            source_kind="test",
+            now=self.now,
+        )
+        self.assertIsNone(item)
+
+    def test_parse_only_explicit_sale_date_when_notice_has_other_date(self):
+        text = """اطلاعیه عرضه اولیه سهام شرکت نمونه
+تاریخ انتشار اطلاعیه: ۱۴۰۵/۰۹/۱۴
+روز عرضه: چهارشنبه ۱۴۰۵/۰۹/۱۸ تعداد ۱۰۰,۰۰۰ سهم عرضه می‌شود.
+نماد معاملاتی: #نمونه۱"""
+        item = parse_ipo_announcement(
+            text,
+            market="فرابورس",
+            source_name="test",
+            source_url="https://example.com/notice",
+            source_kind="test",
+            now=self.now,
+        )
+        self.assertIsNotNone(item)
+        self.assertEqual(item["date_jalali"], "1405/09/18")
+
+    def test_reject_ipo_text_without_explicit_offer_date(self):
+        text = "اطلاعیه عرضه اولیه سهام شرکت نمونه؛ اطلاعیه در تاریخ ۱۴۰۵/۰۹/۱۴ منتشر شد. نماد #نمونه"
+        item = parse_ipo_announcement(
+            text,
+            market="فرابورس",
+            source_name="test",
+            source_url="https://example.com/notice",
+            source_kind="test",
+            now=self.now,
+        )
+        self.assertIsNone(item)
+
 
 if __name__ == "__main__":
     unittest.main()

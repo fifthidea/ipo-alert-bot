@@ -86,15 +86,32 @@ def build_message(event: dict, title: str, note: str | None = None) -> str:
 def _merge_event(old: dict, new: dict) -> tuple[dict, list[str]]:
     merged = dict(old)
     changed: list[str] = []
+    old_rank = _source_rank(old)
+    new_rank = _source_rank(new)
+
     for field in TRACKED_FIELDS:
+        old_value = old.get(field)
         new_value = new.get(field)
-        if new_value not in (None, "") and new_value != old.get(field):
-            # A field becoming available for the first time is also a useful update.
+        if new_value in (None, "", "-", "نامشخص") or new_value == old_value:
+            continue
+        # Fill a missing field from any source. For conflicting populated values,
+        # only a more authoritative / better-evidenced notice may replace it.
+        if old_value in (None, "", "-", "نامشخص") or new_rank > old_rank:
             changed.append(field)
             merged[field] = new_value
-    for field in ("date_iso", "source_name", "source_kind", "source_url", "post_url"):
-        if new.get(field):
-            merged[field] = new[field]
+        else:
+            LOGGER.warning(
+                "Ignoring conflicting %s for %s from lower/equal-ranked source (%s)",
+                field, event_key(old), new.get("source_name", "unknown"),
+            )
+
+    if new_rank > old_rank:
+        for field in ("date_iso", "source_name", "source_kind", "source_url", "post_url", "source_priority", "date_confidence"):
+            if new.get(field):
+                merged[field] = new[field]
+    elif not merged.get("source_url") and new.get("source_url"):
+        merged["source_url"] = new["source_url"]
+
     return merged, changed
 
 
@@ -185,54 +202,64 @@ def process_events(events: list[dict], state: dict, token: str, chat_id: str, no
 
     return changed_state
 
+def _source_rank(event: dict) -> tuple[int, int]:
+    """Return source authority and date-evidence rank for an event."""
+    kind = event.get("source_kind")
+    priority = int(event.get("source_priority", 0) or 0)
+    if not priority:
+        priority = {
+            "tsetmc_supervisor_message": 4,
+            "farabourse_telegram": 3,
+            "tse_ipo_portal": 1,
+        }.get(kind, 0)
+    confidence = int(event.get("date_confidence", 0) or 0)
+    return priority, confidence
+
+
 def aggregate_events(events: list[dict]) -> list[dict]:
-    """
-    Group notices by market and symbol before processing.
-    Prefer the candidate with more complete information.
-    Fill missing fields from other candidates without overwriting
-    conflicting values from the preferred candidate.
-    """
-    grouped: dict[str, dict] = {}
+    """Collapse same-market/symbol notices without merging conflicting facts."""
+    grouped: dict[str, list[dict]] = {}
+    for event in events:
+        grouped.setdefault(event_key(event), []).append(dict(event))
 
-    def has_value(value: object) -> bool:
-        return value not in (None, "", "-", "نامشخص")
+    aggregated: list[dict] = []
+    for key, candidates in grouped.items():
+        candidates.sort(key=_source_rank, reverse=True)
+        preferred = dict(candidates[0])
+        top_rank = _source_rank(preferred)
+        preferred["source_priority"] = top_rank[0]
+        preferred["date_confidence"] = str(top_rank[1])
 
-    def completeness(event: dict) -> int:
-        return sum(
-            1 for field in TRACKED_FIELDS
-            if has_value(event.get(field))
-        )
+        # If equally authoritative sources disagree on the sale date, suppress
+        # the date instead of selecting an arbitrary candidate.
+        top_dates = {
+            item.get("date_iso") for item in candidates
+            if _source_rank(item) == top_rank and item.get("date_iso")
+        }
+        if len(top_dates) > 1:
+            LOGGER.warning("Conflicting offer dates from equally ranked sources for %s: %s", key, sorted(top_dates))
+            preferred["date_iso"] = None
+            preferred["date_jalali"] = None
+            preferred["date_conflict"] = True
 
-    for found in events:
-        key = event_key(found)
+        # Fill blanks from other sources only. Never overwrite a populated value
+        # with a conflicting value from a different notice.
+        for candidate in candidates[1:]:
+            for field in TRACKED_FIELDS:
+                if preferred.get(field) in (None, "", "-", "نامشخص") and candidate.get(field) not in (None, "", "-", "نامشخص"):
+                    preferred[field] = candidate[field]
+            for field in ("date_iso", "source_name", "source_kind", "source_url", "post_url", "source_priority", "date_confidence"):
+                if not preferred.get(field) and candidate.get(field):
+                    preferred[field] = candidate[field]
 
-        if key not in grouped:
-            grouped[key] = dict(found)
-            continue
+        # A conflicting date stays suppressed; fallback metadata must not restore it.
+        if preferred.get("date_conflict"):
+            preferred["date_iso"] = None
+            preferred["date_jalali"] = None
+        aggregated.append(preferred)
 
-        current = grouped[key]
+    return aggregated
 
-        # Prefer the notice with more complete information.
-        if completeness(found) > completeness(current):
-            preferred = dict(found)
-            fallback = current
-        else:
-            preferred = dict(current)
-            fallback = found
-
-        # Fill missing fields without overwriting conflicting values.
-        for field in TRACKED_FIELDS:
-            if not has_value(preferred.get(field)) and has_value(fallback.get(field)):
-                preferred[field] = fallback[field]
-
-        # Preserve metadata when the preferred candidate lacks it.
-        for field in ("date_iso", "source_name", "source_kind", "source_url", "post_url"):
-            if not preferred.get(field) and fallback.get(field):
-                preferred[field] = fallback[field]
-
-        grouped[key] = preferred
-
-    return list(grouped.values())
 
 def main() -> int:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()

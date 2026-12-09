@@ -130,45 +130,91 @@ def _jalali_today(now: datetime | None = None) -> tuple[int, int, int]:
 
 
 def parse_event_date(text: str, now: datetime | None = None) -> dict[str, str] | None:
-    """Return Jalali and Gregorian dates from an announcement body.
+    """Extract only a date explicitly tied to the IPO sale/order-taking.
 
-    Only dates in the Jalali 13xx/14xx range are accepted. The caller should
-    still decide whether the event is upcoming.
+    Dates of publication, conferences, meetings, and other events are not
+    accepted merely because they occur in an IPO-related notice.
     """
     body = clean_text(text)
+    today_year, today_month, _today_day = _jalali_today(now)
 
-    # Numeric Jalali date: 1405/09/18, 1405-9-18, etc.
-    match = re.search(r"(?<!\d)(13\d{2}|14\d{2})\s*[/-]\s*(\d{1,2})\s*[/-]\s*(\d{1,2})(?!\d)", body)
-    if match:
+    numeric_pattern = re.compile(
+        r"(?<!\d)(13\d{2}|14\d{2})\s*[/-]\s*(\d{1,2})\s*[/-]\s*(\d{1,2})(?!\d)"
+    )
+    month_pattern = "|".join(sorted((re.escape(x) for x in _MONTHS), key=len, reverse=True))
+    named_pattern = re.compile(
+        rf"(?<!\d)(\d{{1,2}})\s*(?:ام\s*)?(?:ماه\s*)?({month_pattern})(?:\s*ماه)?(?:\s*(13\d{{2}}|14\d{{2}}))?"
+    )
+
+    candidates: list[tuple[int, int, int, int, int, str]] = []
+    for match in numeric_pattern.finditer(body):
         year, month, day = map(int, match.groups())
+        candidates.append((match.start(), match.end(), year, month, day, "numeric"))
+    for match in named_pattern.finditer(body):
+        day = int(match.group(1))
+        month = _MONTHS[match.group(2)]
+        year = int(match.group(3)) if match.group(3) else today_year
+        if not match.group(3) and month <= today_month - 6:
+            year += 1
+        candidates.append((match.start(), match.end(), year, month, day, "named"))
+
+    # A date must be tied to a sale/order-taking phrase in its own line or
+    # neighboring line. This deliberately prefers a missing date over a guess.
+    lines = body.splitlines() or [body]
+    offsets: list[tuple[int, int]] = []
+    cursor = 0
+    for line in lines:
+        offsets.append((cursor, cursor + len(line)))
+        cursor += len(line) + 1
+
+    sale_anchor = re.compile(
+        r"(?:تاریخ\s*(?:عرضه|سفارش\s*گیری)|روز\s*عرضه|"
+        r"عرضه\s*(?:می\s*شود|خواهد\s*شد|می\s*گردد|انجام\s*می\s‌شود)|"
+        r"سفارش\s*گیری\s*(?:در|از|روز)|در\s*روز\s*عرضه)",
+        re.IGNORECASE,
+    )
+    unrelated_anchor = re.compile(
+        r"کنفرانس|برگزاری|اطلاعات\s*حاصل|تاریخ\s*(?:انتشار|ثبت|اطلاعیه)|"
+        r"منتشر\s*(?:شد|گردید)|جلسه|معارفه|ثبت\s*اطلاعیه",
+        re.IGNORECASE,
+    )
+
+    accepted: list[tuple[int, dict[str, str]]] = []
+    for start, end, year, month, day, _kind in sorted(candidates):
+        line_index = next((i for i, (a, b) in enumerate(offsets) if a <= start <= b), 0)
+        nearby_lines = lines[max(0, line_index - 1):min(len(lines), line_index + 2)]
+        context = "\n".join(nearby_lines)
+        # Exclude dates clearly describing another event, even if the notice
+        # elsewhere mentions an upcoming IPO.
+        date_line = lines[line_index]
+        if unrelated_anchor.search(date_line):
+            continue
+        anchor_match = sale_anchor.search(context)
+        if not anchor_match:
+            continue
+        # The date's own line must not describe publication/conference activity.
+        # Neighboring lines may legitimately contain the general IPO title.
         iso = _jalali_to_iso(year, month, day)
         if iso:
-            return {"date_jalali": f"{year:04d}/{month:02d}/{day:02d}", "date_iso": iso}
+            confidence = 3 if re.search(r"تاریخ\s*(?:عرضه|سفارش\s*گیری)|روز\s*عرضه", context) else 2
+            accepted.append((confidence, {
+                "date_jalali": f"{year:04d}/{month:02d}/{day:02d}",
+                "date_iso": iso,
+                "date_confidence": str(confidence),
+            }))
 
-    # Month-name date: 18 آذرماه 1405 / چهارشنبه ۱۸ آذر
-    month_pattern = "|".join(sorted((re.escape(x) for x in _MONTHS), key=len, reverse=True))
-    match = re.search(
-        rf"(?<!\d)(\d{{1,2}})\s*(?:ام\s*)?(?:ماه\s*)?({month_pattern})(?:\s*ماه)?(?:\s*(13\d{{2}}|14\d{{2}}))?",
-        body,
-    )
-    if not match:
+    if not accepted:
         return None
-
-    day = int(match.group(1))
-    month_name = match.group(2)
-    month = _MONTHS[month_name]
-    year_text = match.group(3)
-    today_year, today_month, _today_day = _jalali_today(now)
-    year = int(year_text) if year_text else today_year
-
-    # If no year is written and the month is far behind the current Jalali
-    # month, it probably refers to the next Jalali year (e.g. Farvardin in Azar).
-    if not year_text and month <= today_month - 6:
-        year += 1
-    iso = _jalali_to_iso(year, month, day)
-    if not iso:
+    # Explicitly labeled offer dates outrank dates merely near an offer sentence.
+    accepted.sort(key=lambda item: item[0], reverse=True)
+    best_confidence = accepted[0][0]
+    best = [item[1] for item in accepted if item[0] == best_confidence]
+    # If the same notice contains two equally credible, conflicting sale dates,
+    # do not choose one arbitrarily.
+    unique = {(item["date_jalali"], item["date_iso"]) for item in best}
+    if len(unique) != 1:
         return None
-    return {"date_jalali": f"{year:04d}/{month:02d}/{day:02d}", "date_iso": iso}
+    return best[0]
 
 
 def _extract_symbol(text: str) -> str | None:
@@ -283,7 +329,11 @@ def parse_ipo_announcement(
         return None
 
     # Introductory meetings and the admission/listing process are not the offer date.
-    meeting_terms = ["جلسه معارفه", "نشست اول", "نشست دوم", "پرسش و پاسخ", "درج نماد"]
+    meeting_terms = [
+        "جلسه معارفه", "نشست اول", "نشست دوم", "پرسش و پاسخ", "درج نماد",
+        "اطلاعات حاصل از برگزاری کنفرانس", "کنفرانس اطلاع رسانی",
+        "ضرورت برگزاری کنفرانس", "اطلاعیه کنفرانس اطلاع رسانی",
+    ]
     if any(term.replace(" ", "") in compact for term in meeting_terms):
         return None
 
@@ -319,6 +369,7 @@ def parse_ipo_announcement(
         "company": _extract_company(text),
         "date_jalali": date_info["date_jalali"],
         "date_iso": date_info["date_iso"],
+        "date_confidence": date_info.get("date_confidence", "1"),
         "total_shares": _extract_volume(text),
         "quota_per_code": _extract_quota(text),
         "price": price,

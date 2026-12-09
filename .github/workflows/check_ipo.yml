@@ -1,9 +1,9 @@
 name: Check Iranian IPO announcements
 
 on:
-  schedule:
+  # schedule:
     # Every 30 minutes. GitHub interprets this cron in UTC by default.
-    - cron: "*/30 * * * *"
+    # - cron: "*/30 * * * *"
   workflow_dispatch:
 
 permissions:
