@@ -185,6 +185,54 @@ def process_events(events: list[dict], state: dict, token: str, chat_id: str, no
 
     return changed_state
 
+def aggregate_events(events: list[dict]) -> list[dict]:
+    """
+    Group notices by market and symbol before processing.
+    Prefer the candidate with more complete information.
+    Fill missing fields from other candidates without overwriting
+    conflicting values from the preferred candidate.
+    """
+    grouped: dict[str, dict] = {}
+
+    def has_value(value: object) -> bool:
+        return value not in (None, "", "-", "نامشخص")
+
+    def completeness(event: dict) -> int:
+        return sum(
+            1 for field in TRACKED_FIELDS
+            if has_value(event.get(field))
+        )
+
+    for found in events:
+        key = event_key(found)
+
+        if key not in grouped:
+            grouped[key] = dict(found)
+            continue
+
+        current = grouped[key]
+
+        # Prefer the notice with more complete information.
+        if completeness(found) > completeness(current):
+            preferred = dict(found)
+            fallback = current
+        else:
+            preferred = dict(current)
+            fallback = found
+
+        # Fill missing fields without overwriting conflicting values.
+        for field in TRACKED_FIELDS:
+            if not has_value(preferred.get(field)) and has_value(fallback.get(field)):
+                preferred[field] = fallback[field]
+
+        # Preserve metadata when the preferred candidate lacks it.
+        for field in ("date_iso", "source_name", "source_kind", "source_url", "post_url"):
+            if not preferred.get(field) and fallback.get(field):
+                preferred[field] = fallback[field]
+
+        grouped[key] = preferred
+
+    return list(grouped.values())
 
 def main() -> int:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -203,7 +251,7 @@ def main() -> int:
         return 1
 
     LOGGER.info("Fetched %d dated IPO candidate(s) from %d source(s).", len(events), successful_sources)
-    did_change = process_events(events, state, token, chat_id, now_tehran())
+    did_change = process_events(aggregate_events(events), state, token, chat_id, now_tehran())
     if did_change:
         save_state(state)
         LOGGER.info("State saved.")
