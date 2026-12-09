@@ -1,4 +1,25 @@
 {
-  "version": 1,
-  "events": {}
+  "events": {
+    "فرابورس::ختوسعه": {
+      "company": "توسعه صنعتی تراکتورسازی ایران",
+      "date_confidence": "3",
+      "date_iso": "2026-12-09",
+      "date_jalali": "1405/09/18",
+      "first_seen": "2026-12-09T05:16:29.701203+03:30",
+      "last_notified": "2026-12-09T05:16:29.701203+03:30",
+      "market": "فرابورس",
+      "method": "ترکیبی",
+      "post_url": "https://t.me/Farabourse_Media/19358",
+      "price": null,
+      "quota_per_code": null,
+      "reminder_sent_for": null,
+      "source_kind": "farabourse_telegram",
+      "source_name": "فرابورس مدیا (کانال عمومی)",
+      "source_priority": 3,
+      "source_url": "https://ifb.ir/GetFiles/GetAnnouncmentFile.aspx?file=26074",
+      "symbol": "ختوسعه",
+      "total_shares": null
+    }
+  },
+  "version": 1
 }
