@@ -1,9 +1,9 @@
 name: Check Iranian IPO announcements
 
 on:
-  # schedule:
-    # Every 30 minutes. GitHub interprets this cron in UTC by default.
-    # - cron: "*/30 * * * *"
+  #schedule:
+    # Every 30 minutes (UTC). Tehran is UTC+3:30.
+    #- cron: "*/30 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

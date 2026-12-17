@@ -168,14 +168,16 @@ def parse_event_date(text: str, now: datetime | None = None) -> dict[str, str] |
         cursor += len(line) + 1
 
     sale_anchor = re.compile(
-        r"(?:تاریخ\s*(?:عرضه|سفارش\s*گیری)|روز\s*عرضه|"
+        r"(?:تاریخ\s*(?:عرضه|سفارش\s*گیری|ثبت\s*سفارش)|"
+        r"زمان\s*عرضه|روز\s*عرضه|"
         r"عرضه\s*(?:می\s*شود|خواهد\s*شد|می\s*گردد|انجام\s*می\s‌شود)|"
         r"سفارش\s*گیری\s*(?:در|از|روز)|در\s*روز\s*عرضه)",
         re.IGNORECASE,
     )
     unrelated_anchor = re.compile(
-        r"کنفرانس|برگزاری|اطلاعات\s*حاصل|تاریخ\s*(?:انتشار|ثبت|اطلاعیه)|"
-        r"منتشر\s*(?:شد|گردید)|جلسه|معارفه|ثبت\s*اطلاعیه",
+        r"کنفرانس|برگزاری|اطلاعات\s*حاصل|تاریخ\s*(?:انتشار|اطلاعیه)|"
+        r"تاریخ\s*ثبت(?!\s*سفارش)|منتشر\s*(?:شد|گردید)|"
+        r"جلسه|معارفه|ثبت\s*اطلاعیه",
         re.IGNORECASE,
     )
 
@@ -196,7 +198,10 @@ def parse_event_date(text: str, now: datetime | None = None) -> dict[str, str] |
         # Neighboring lines may legitimately contain the general IPO title.
         iso = _jalali_to_iso(year, month, day)
         if iso:
-            confidence = 3 if re.search(r"تاریخ\s*(?:عرضه|سفارش\s*گیری)|روز\s*عرضه", context) else 2
+            confidence = 3 if re.search(
+                r"تاریخ\s*(?:عرضه|سفارش\s*گیری|ثبت\s*سفارش)|زمان\s*عرضه|روز\s*عرضه",
+                context,
+            ) else 2
             accepted.append((confidence, {
                 "date_jalali": f"{year:04d}/{month:02d}/{day:02d}",
                 "date_iso": iso,
@@ -218,6 +223,15 @@ def parse_event_date(text: str, now: datetime | None = None) -> dict[str, str] |
 
 
 def _extract_symbol(text: str) -> str | None:
+    # Prefer the explicitly labeled ticker. Some channels place the company
+    # name as the first hashtag, followed by «نماد: #TICKER».
+    labeled = re.search(
+        r"نماد\s*(?:معاملاتی)?\s*[:：]?\s*#?\s*[«\"'(\[]?\s*([آ-یA-Za-z]{2,30}[0-9۰-۹]?)",
+        text,
+    )
+    if labeled:
+        return re.sub(r"[1۱]$", "", labeled.group(1))
+
     hashtags = re.findall(r"#\s*([\wآ-ی۰-۹٠-٩]+)", text, flags=re.UNICODE)
     for raw in hashtags:
         token = clean_text(raw).replace(" ", "")
@@ -226,32 +240,30 @@ def _extract_symbol(text: str) -> str | None:
             continue
         if len(token) < 2:
             continue
-        # Exchange ticker hashtags often carry a trailing 1, e.g. ختوسعه۱.
         token = re.sub(r"[1۱]$", "", token)
         if token and token not in GENERIC_HASHTAGS:
             return token
-
-    # Fallback when the symbol is written without a hashtag.
-    match = re.search(
-        r"نماد\s*(?:معاملاتی)?\s*[:：]?\s*[«\"'(\[]?\s*([آ-یA-Za-z]{2,20}[0-9۰-۹]?)",
-        text,
-    )
-    if match:
-        return re.sub(r"[1۱]$", "", match.group(1))
     return None
 
 
 def _extract_company(text: str) -> str | None:
     patterns = [
-        r"شرکت\s+(.{3,100}?)(?=\s+(?:به\s+روش|در\s+نماد|با\s+نماد|در\s+بازار)|[،؛\n]|$)",
-        r"سهام\s+شرکت\s+(.{3,100}?)(?=\s+(?:به\s+روش|در\s+نماد|با\s+نماد|در\s+بازار)|[،؛\n]|$)",
+        r"شرکت\s+(.{3,100}?)(?=\s+(?:به\s+روش|در\s+نماد|با\s+نماد|در\s+(?:بازار|بورس|فرابورس))|\s*\(#|[،؛\n]|$)",
+        r"سهام\s+شرکت\s+(.{3,100}?)(?=\s+(?:به\s+روش|در\s+نماد|با\s+نماد|در\s+(?:بازار|بورس|فرابورس))|\s*\(#|[،؛\n]|$)",
     ]
     for pattern in patterns:
         match = re.search(pattern, text)
         if match:
-            name = match.group(1).strip(" :،؛.\"'«»")
+            name = match.group(1).strip(" # :،؛.\"'«»")
+            name = name.replace("_", " ").replace("  ", " ").strip()
             if name and "عرضه اولیه" not in name:
                 return name
+
+    hashtag_company = re.search(
+        r"(?:سهام\s+)?شرکت\s+#([\wآ-ی۰-۹]+)", text
+    )
+    if hashtag_company:
+        return hashtag_company.group(1).replace("_", " ").strip()
     return None
 
 
@@ -296,7 +308,10 @@ def _extract_quota(text: str) -> str | None:
         [
             r"حداکثر\s+تعداد\s+سهام\s+قابل\s+خریداری\s+هر\s+کد",
             r"حداکثر\s+تعداد\s+قابل\s+خریداری\s+هر\s+کد",
+            r"حداکثر\s+سهمیه\s+هر\s+کد\s+حقیقی\s+و\s+حقوقی",
             r"حداکثر\s+سهمیه\s+هر\s+کد",
+            r"حداکثر\s+میزان\s+سهمیه\s+هر\s+(?:فرد|کد)",
+            r"حداکثر\s+سهمیه\s+هر\s+(?:فرد|شخص)",
             r"سهمیه\s+هر\s+کد",
         ],
         80,
@@ -320,7 +335,7 @@ def parse_ipo_announcement(
     text = clean_text(raw_text)
     compact = text.replace(" ", "")
 
-    if not re.search(r"عرضه\s*اولیه", text):
+    if not re.search(r"عرضه[\s_‌]*اولیه", text):
         return None
 
     # These are not share IPOs. Avoid debt subscriptions and fund subscriptions.
@@ -343,7 +358,9 @@ def parse_ipo_announcement(
         return None
 
     method = None
-    if "ترکیبی" in text:
+    if re.search(r"بوک[\s‌-]*بیلدینگ", text, flags=re.IGNORECASE):
+        method = "ثبت سفارش (بوک‌بیلدینگ)"
+    elif "ترکیبی" in text:
         method = "ترکیبی"
     elif "ثبت سفارش" in text:
         method = "ثبت سفارش"
@@ -354,14 +371,31 @@ def parse_ipo_announcement(
         text,
         [
             r"قیمت\s*ارزش\s*گذاری",
+            r"قیمت\s*مبنا",
             r"قیمت\s*عرضه",
-            r"بازه\s*قیمتی",
-            r"سقف\s*قیمت",
             r"قیمت\s*ثابت",
             r"قیمت\s*سفارش\s*گذاری",
+            r"حداکثر\s*قیمت",
         ],
         100,
     )
+    price_range = _extract_labeled_value(
+        text,
+        [r"دامنه\s*قیمت(?:ی)?", r"بازه\s*قیمتی", r"دامنه\s*قیمتی"],
+        100,
+    )
+    max_amount = _extract_labeled_value(
+        text,
+        [r"حداکثر\s*مبلغ\s*مورد\s*نیاز", r"حداکثر\s*مبلغ"],
+        100,
+    )
+    order_time = _extract_labeled_value(
+        text,
+        [r"ساعت\s*ثبت\s*سفارش", r"زمان\s*ثبت\s*سفارش", r"ساعت\s*عرضه"],
+        80,
+    )
+    offer_manager = _extract_labeled_value(text, [r"مدیر\s*عرضه"], 100)
+    underwriter = _extract_labeled_value(text, [r"متعهد\s*خرید"], 100)
 
     return {
         "market": market,
@@ -373,6 +407,11 @@ def parse_ipo_announcement(
         "total_shares": _extract_volume(text),
         "quota_per_code": _extract_quota(text),
         "price": price,
+        "price_range": price_range,
+        "max_amount": max_amount,
+        "order_time": order_time,
+        "offer_manager": offer_manager,
+        "underwriter": underwriter,
         "method": method,
         "source_name": source_name,
         "source_kind": source_kind,

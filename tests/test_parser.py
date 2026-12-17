@@ -47,6 +47,83 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(item["date_iso"], "2026-12-09")
         self.assertEqual(item["price"], "25,000 ریال")
 
+
+    def test_parse_arzeh1avalieh_structured_suleiman_notice(self):
+        text = """🔴🔵⚫️👈 آگهی عرضه اولیه سهام شرکت #تولیدی_و_صنعتی_رسول_اصفهان
+🔷👈 نماد: #سلیمان
+🔷👈 تعداد سهام قابل عرضه: ۲۳۰،۴۰۰،۰۰۰ سهم معادل ۴٪
+🔷👈 حداکثر میزان سهمیه هر فرد: ۵۰۰ سهم
+🔷👈 قیمت مبنا: ۱۶،۵۶۱ ریال
+🔷👈 دامنه قیمت: ۱۵،۵۶۷ الی ۱۷،۵۵۴ ریال
+🔷👈 حداکثر مبلغ مورد نیاز: ۸۷۷،۷۰۰ تومان
+🔷👈 تاریخ ثبت سفارش: یکشنبه ۱۴۰۵/۰۹/۲۹ با روش بوک بیلدینگ
+🔷👈 ساعت ثبت سفارش: متعاقباً اعلام می‌گردد
+🔷👈 مدیر عرضه: شرکت کارگزاری یزدان
+🔷👈 متعهد خرید: شرکت تأمین سرمایه امید
+@Arzeh1avalieh 👈 کانال عرضه اولیه"""
+        item = parse_ipo_announcement(
+            text,
+            market="نامشخص",
+            source_name="Arzeh1avalieh test",
+            source_url="https://t.me/Arzeh1avalieh/123",
+            source_kind="arzeh1avalieh_telegram",
+            now=self.now,
+        )
+        self.assertIsNotNone(item)
+        self.assertEqual(item["symbol"], "سلیمان")
+        self.assertEqual(item["company"], "تولیدی و صنعتی رسول اصفهان")
+        self.assertEqual(item["date_jalali"], "1405/09/29")
+        self.assertEqual(item["date_iso"], "2026-12-20")
+        self.assertEqual(item["date_confidence"], "3")
+        self.assertEqual(item["total_shares"], "230،400،000 سهم معادل 4٪")
+        self.assertEqual(item["quota_per_code"], "500 سهم")
+        self.assertEqual(item["price"], "16،561 ریال")
+        self.assertEqual(item["price_range"], "15،567 الی 17،554 ریال")
+        self.assertEqual(item["max_amount"], "877،700 تومان")
+        self.assertEqual(item["method"], "ثبت سفارش (بوک‌بیلدینگ)")
+        self.assertEqual(item["offer_manager"], "شرکت کارگزاری یزدان")
+        self.assertEqual(item["underwriter"], "شرکت تأمین سرمایه امید")
+
+
+    def test_parse_agah_broker_notice_format(self):
+        text = """#اطلاعیه
+📌 عرضه اولیه شرکت تولیدی و صنعتی رسول اصفهان در بورس تهران (#سلیمان)
+تاریخ عرضه: روز یکشنبه مورخ ۱۴۰۵/۰۹/۲۹
+حداکثر سهمیه هر کد حقیقی و حقوقی: ۵۰۰ سهم
+قیمت مبنا: ۱۶،۵۶۱ ریال"""
+        item = parse_ipo_announcement(
+            text,
+            market="بورس تهران",
+            source_name="آوای آگاه test",
+            source_url="https://t.me/AgahMoshaver/123",
+            source_kind="agah_moshaver_telegram",
+            now=self.now,
+        )
+        self.assertIsNotNone(item)
+        self.assertEqual(item["symbol"], "سلیمان")
+        self.assertEqual(item["company"], "تولیدی و صنعتی رسول اصفهان")
+        self.assertEqual(item["quota_per_code"], "500 سهم")
+        self.assertEqual(item["date_jalali"], "1405/09/29")
+
+    def test_parse_sdbroker_time_of_offer_phrase(self):
+        text = """✅ #عرضه_اولیه سهام شرکت تولیدی و صنعتی رسول اصفهان
+✔️ نماد: #سلیمان
+🗓 زمان عرضه: یک‌شنبه ۲۹ آذر ۱۴۰۵
+قیمت مبنا: ۱۶،۵۶۱ ریال
+دامنه قیمت: ۱۵،۵۶۷ الی ۱۷،۵۵۴
+📈 حداکثر سهمیه هر کد: ۵۰۰ سهم"""
+        item = parse_ipo_announcement(
+            text,
+            market="بورس تهران",
+            source_name="SDBroker test",
+            source_url="https://t.me/sdbroker/123",
+            source_kind="sdbroker_telegram",
+            now=self.now,
+        )
+        self.assertIsNotNone(item)
+        self.assertEqual(item["date_jalali"], "1405/09/29")
+        self.assertEqual(item["symbol"], "سلیمان")
+
     def test_reject_debt_subscription(self):
         text = "اطلاعیه عرضه اولیه اوراق مرابحه؛ پذیره‌نویسی نماد #اکتوور۰۸ از ۱۵ آذر"
         item = parse_ipo_announcement(

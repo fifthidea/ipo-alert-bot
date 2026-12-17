@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parent
 STATE_PATH = ROOT / "data" / "state.json"
 TEHRAN = ZoneInfo("Asia/Tehran")
 TRACKED_FIELDS = (
-    "company", "date_jalali", "total_shares", "quota_per_code", "price", "method"
+    "company", "date_jalali", "total_shares", "quota_per_code", "price",
+    "price_range", "max_amount", "order_time", "offer_manager", "underwriter", "method",
 )
 
 logging.basicConfig(
@@ -73,7 +74,12 @@ def build_message(event: dict, title: str, note: str | None = None) -> str:
         f"📅 <b>تاریخ عرضه:</b> {_safe(event.get('date_jalali'))}",
         f"📦 <b>حجم کل عرضه:</b> {_safe(event.get('total_shares'))}",
         f"👤 <b>سهمیه هر کد:</b> {_safe(event.get('quota_per_code'))}",
-        f"💰 <b>قیمت/دامنه قیمت:</b> {_safe(event.get('price'))}",
+        f"💰 <b>قیمت مبنا/عرضه:</b> {_safe(event.get('price'))}",
+        f"📊 <b>دامنه قیمت:</b> {_safe(event.get('price_range'))}",
+        f"💵 <b>حداکثر مبلغ مورد نیاز:</b> {_safe(event.get('max_amount'))}",
+        f"🕘 <b>ساعت ثبت سفارش:</b> {_safe(event.get('order_time'))}",
+        f"🏢 <b>مدیر عرضه:</b> {_safe(event.get('offer_manager'))}",
+        f"🤝 <b>متعهد خرید:</b> {_safe(event.get('underwriter'))}",
         f"⚙️ <b>روش عرضه:</b> {_safe(event.get('method'))}",
     ])
     source_url = event.get("source_url") or event.get("post_url")
@@ -131,9 +137,32 @@ def process_events(events: list[dict], state: dict, token: str, chat_id: str, no
     today = now.date()
     store = state.setdefault("events", {})
 
-    for found in events:
+    for original in events:
+        found = dict(original)
         key = event_key(found)
         old = store.get(key)
+
+        if old is None:
+            same_symbol = [
+                (old_key, old_event)
+                for old_key, old_event in store.items()
+                if old_event.get("symbol") == found.get("symbol")
+            ]
+            if len(same_symbol) == 1:
+                old_key, old_event = same_symbol[0]
+                old_market = str(old_event.get("market") or "نامشخص")
+                new_market = str(found.get("market") or "نامشخص")
+                if old_market in ("", "نامشخص") and new_market not in ("", "نامشخص"):
+                    store.pop(old_key)
+                    old_event["market"] = new_market
+                    store[key] = old_event
+                    old = old_event
+                    changed_state = True
+                elif new_market in ("", "نامشخص") and old_market not in ("", "نامشخص"):
+                    found["market"] = old_market
+                    key = old_key
+                    old = old_event
+
         # Ignore old historical posts on first discovery, but continue tracking
         # an existing event if an exchange later changes/cancels its date.
         if old is None and not _is_upcoming(found, today):
@@ -158,6 +187,8 @@ def process_events(events: list[dict], state: dict, token: str, chat_id: str, no
             continue
 
         merged, changed_fields = _merge_event(old, found)
+        if merged.get("market") in (None, "", "نامشخص") and found.get("market") not in (None, "", "نامشخص"):
+            merged["market"] = found["market"]
         if changed_fields:
             # If the date changes, the reminder for the previous date is no longer valid.
             if merged.get("date_iso") != old.get("date_iso"):
@@ -165,7 +196,10 @@ def process_events(events: list[dict], state: dict, token: str, chat_id: str, no
             labels = {
                 "company": "نام شرکت", "date_jalali": "تاریخ عرضه",
                 "total_shares": "حجم عرضه", "quota_per_code": "سهمیه هر کد",
-                "price": "قیمت", "method": "روش عرضه",
+                "price": "قیمت مبنا/عرضه", "price_range": "دامنه قیمت",
+                "max_amount": "حداکثر مبلغ مورد نیاز", "order_time": "ساعت ثبت سفارش",
+                "offer_manager": "مدیر عرضه", "underwriter": "متعهد خرید",
+                "method": "روش عرضه",
             }
             changed_text = "، ".join(labels.get(field, field) for field in changed_fields)
             message = build_message(
@@ -208,19 +242,38 @@ def _source_rank(event: dict) -> tuple[int, int]:
     priority = int(event.get("source_priority", 0) or 0)
     if not priority:
         priority = {
-            "tsetmc_supervisor_message": 4,
-            "farabourse_telegram": 3,
-            "tse_ipo_portal": 1,
+            "tsetmc_supervisor_message": 5,
+            "farabourse_telegram": 4,
+            "tse_ipo_portal": 5,
+            "agah_moshaver_telegram": 4,
+            "arzeh1avalieh_telegram": 3,
+            "sdbroker_telegram": 3,
         }.get(kind, 0)
     confidence = int(event.get("date_confidence", 0) or 0)
     return priority, confidence
 
 
 def aggregate_events(events: list[dict]) -> list[dict]:
-    """Collapse same-market/symbol notices without merging conflicting facts."""
+    """Collapse same-symbol notices, including notices whose market is omitted."""
+    known_markets: dict[str, set[str]] = {}
+    for event in events:
+        symbol = str(event.get("symbol") or "").strip()
+        market = str(event.get("market") or "نامشخص").strip()
+        if symbol and market not in ("", "نامشخص"):
+            known_markets.setdefault(symbol, set()).add(market)
+
     grouped: dict[str, list[dict]] = {}
     for event in events:
-        grouped.setdefault(event_key(event), []).append(dict(event))
+        candidate = dict(event)
+        symbol = str(candidate.get("symbol") or "بدون‌نماد").strip()
+        market = str(candidate.get("market") or "نامشخص").strip()
+        if market in ("", "نامشخص"):
+            possible_markets = known_markets.get(symbol, set())
+            if len(possible_markets) == 1:
+                market = next(iter(possible_markets))
+                candidate["market"] = market
+        group_key = f"{market}::{symbol}"
+        grouped.setdefault(group_key, []).append(candidate)
 
     aggregated: list[dict] = []
     for key, candidates in grouped.items():
@@ -230,29 +283,30 @@ def aggregate_events(events: list[dict]) -> list[dict]:
         preferred["source_priority"] = top_rank[0]
         preferred["date_confidence"] = str(top_rank[1])
 
-        # If equally authoritative sources disagree on the sale date, suppress
-        # the date instead of selecting an arbitrary candidate.
         top_dates = {
             item.get("date_iso") for item in candidates
             if _source_rank(item) == top_rank and item.get("date_iso")
         }
         if len(top_dates) > 1:
-            LOGGER.warning("Conflicting offer dates from equally ranked sources for %s: %s", key, sorted(top_dates))
+            LOGGER.warning(
+                "Conflicting offer dates from equally ranked sources for %s: %s",
+                key, sorted(top_dates),
+            )
             preferred["date_iso"] = None
             preferred["date_jalali"] = None
             preferred["date_conflict"] = True
 
-        # Fill blanks from other sources only. Never overwrite a populated value
-        # with a conflicting value from a different notice.
         for candidate in candidates[1:]:
             for field in TRACKED_FIELDS:
                 if preferred.get(field) in (None, "", "-", "نامشخص") and candidate.get(field) not in (None, "", "-", "نامشخص"):
                     preferred[field] = candidate[field]
-            for field in ("date_iso", "source_name", "source_kind", "source_url", "post_url", "source_priority", "date_confidence"):
+            for field in (
+                "date_iso", "source_name", "source_kind", "source_url", "post_url",
+                "source_priority", "date_confidence",
+            ):
                 if not preferred.get(field) and candidate.get(field):
                     preferred[field] = candidate[field]
 
-        # A conflicting date stays suppressed; fallback metadata must not restore it.
         if preferred.get("date_conflict"):
             preferred["date_iso"] = None
             preferred["date_jalali"] = None
@@ -271,7 +325,7 @@ def main() -> int:
     state = load_state()
     events, successful_sources, errors = fetch_all_sources()
     for error in errors:
-        LOGGER.error("Source warning: %s", error)
+        LOGGER.warning("Source warning: %s", error)
 
     if successful_sources == 0:
         LOGGER.error("All data sources failed. State was not modified.")
