@@ -31,11 +31,11 @@
       "date_iso": "2026-12-09",
       "date_jalali": "1405/09/18",
       "first_seen": "2026-12-09T05:16:29.701203+03:30",
-      "last_notified": "2026-12-09T05:16:29.701203+03:30",
+      "last_notified": "2026-12-18T03:32:14.547759+03:30",
       "market": "فرابورس",
       "method": "ترکیبی",
       "post_url": "https://t.me/Farabourse_Media/19358",
-      "price": null,
+      "price": "3،516 ریال",
       "quota_per_code": null,
       "reminder_sent_for": null,
       "source_kind": "farabourse_telegram",
@@ -43,7 +43,7 @@
       "source_priority": 3,
       "source_url": "https://ifb.ir/GetFiles/GetAnnouncmentFile.aspx?file=26074",
       "symbol": "ختوسعه",
-      "total_shares": null
+      "total_shares": "851،535،000 سهم (9 درصد از کل سهام)"
     }
   },
   "version": 1
