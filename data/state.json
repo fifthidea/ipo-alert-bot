@@ -16,7 +16,7 @@
       "price": "16,561 ریال",
       "price_range": "15،567 الی 17،554",
       "quota_per_code": "500 سهم",
-      "reminder_sent_for": null,
+      "reminder_sent_for": "2026-12-20",
       "source_kind": "agah_moshaver_telegram",
       "source_name": "آوای آگاه (@AgahMoshaver)",
       "source_priority": 4,
