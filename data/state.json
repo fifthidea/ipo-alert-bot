@@ -44,6 +44,31 @@
       "source_url": "https://ifb.ir/GetFiles/GetAnnouncmentFile.aspx?file=26074",
       "symbol": "ختوسعه",
       "total_shares": "851،535،000 سهم (9 درصد از کل سهام)"
+    },
+    "فرابورس::گلبهار": {
+      "company": "صنایع بسته بندی ارمغان گلبهار چهارشنبه 9 دی ماه",
+      "date_confidence": "3",
+      "date_iso": "2026-12-30",
+      "date_jalali": "1405/10/09",
+      "first_seen": "2026-12-27T21:32:11.743234+03:30",
+      "last_notified": "2026-12-27T21:32:11.743234+03:30",
+      "market": "فرابورس",
+      "max_amount": null,
+      "method": "ترکیبی",
+      "offer_manager": null,
+      "order_time": null,
+      "post_url": "https://t.me/Farabourse_Media/19473",
+      "price": "11,762 ریال",
+      "price_range": null,
+      "quota_per_code": null,
+      "reminder_sent_for": null,
+      "source_kind": "farabourse_telegram",
+      "source_name": "فرابورس مدیا (کانال عمومی)",
+      "source_priority": 4,
+      "source_url": "https://ifb.ir/GetFiles/GetAnnouncmentFile.aspx?file=26212",
+      "symbol": "گلبهار",
+      "total_shares": "270,000,000 سهم معادل 9 درصد از کل سهام شرکت",
+      "underwriter": null
     }
   },
   "version": 1
