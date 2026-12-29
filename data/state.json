@@ -61,7 +61,7 @@
       "price": "11,762 ریال",
       "price_range": null,
       "quota_per_code": null,
-      "reminder_sent_for": null,
+      "reminder_sent_for": "2026-12-30",
       "source_kind": "farabourse_telegram",
       "source_name": "فرابورس مدیا (کانال عمومی)",
       "source_priority": 4,
