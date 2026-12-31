@@ -69,6 +69,31 @@
       "symbol": "گلبهار",
       "total_shares": "270,000,000 سهم معادل 9 درصد از کل سهام شرکت",
       "underwriter": null
+    },
+    "نامشخص::فردوس": {
+      "company": "گسترش کشاورزی و دامپروری فردوس پارس",
+      "date_confidence": "3",
+      "date_iso": "2027-01-05",
+      "date_jalali": "1405/10/15",
+      "first_seen": "2026-12-31T03:32:14.765232+03:30",
+      "last_notified": "2026-12-31T03:32:14.765232+03:30",
+      "market": "نامشخص",
+      "max_amount": "6 میلیون و 266 هزار و 600 تومان",
+      "method": "ثبت سفارش (بوک‌بیلدینگ)",
+      "offer_manager": null,
+      "order_time": "متعاقباً اعلام می گردد",
+      "post_url": "https://t.me/Arzeh1avalieh/20740",
+      "price": "28،485 ریال",
+      "price_range": "25،636 الی 31،333 ریال",
+      "quota_per_code": "2،000 سهم",
+      "reminder_sent_for": null,
+      "source_kind": "arzeh1avalieh_telegram",
+      "source_name": "کانال عرضه اولیه (@Arzeh1avalieh)",
+      "source_priority": 3,
+      "source_url": "https://t.me/Arzeh1avalieh/20740",
+      "symbol": "فردوس",
+      "total_shares": "600،000،000 سهم معادل 5٪",
+      "underwriter": "شرکت تأمین سرمایه نوین"
     }
   },
   "version": 1
